@@ -17,7 +17,9 @@ from openpyxl.drawing.line import LineProperties
 from openpyxl.drawing.text import Paragraph, ParagraphProperties, CharacterProperties, Font as DFont
 from openpyxl.utils import get_column_letter, column_index_from_string
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else "Weekly-Paycheck-Budget.xlsx"
+GOOGLE = "--google" in sys.argv
+_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+OUT = _args[0] if _args else ("Weekly-Paycheck-Budget-Google.xlsx" if GOOGLE else "Weekly-Paycheck-Budget.xlsx")
 
 # ── Palette ────────────────────────────────────────────────────────────────
 BG = "191B35"        # page background
@@ -44,6 +46,9 @@ DATE_LONG = 'mmm d, yyyy;;'
 PCT = '0%;-0%;"–"'
 
 CHECK, BOX = "☑", "☐"
+# Excel version: ☐/☑ dropdown.  Google version: real checkboxes (TRUE/FALSE), created by the Apps Script.
+PAID = "TRUE" if GOOGLE else f'"{CHECK}"'
+PAID_DEFAULT = False if GOOGLE else BOX
 WB_NAME = "Weekly Budget"
 WBQ = "'Weekly Budget'!"
 HQ = "'Weekly History'!"
@@ -162,8 +167,8 @@ box(ws, "N2", bg=INPUT, f=font(WHITE, 8, bold=True), align=CENTER, border=BORDER
 box(ws, "O2:P2", f=font(LIGHT, 9), align=LEFT, merge=True, value="Editable — type here")
 box(ws, "N3", bg=ROW_A, f=font(LIGHT, 8, bold=True), align=CENTER, border=BORDER, value="AUTO")
 box(ws, "O3:P3", f=font(LIGHT, 9), align=LEFT, merge=True, value="Formula — leave as is")
-box(ws, "Q2:R2", f=font(LIGHT, 9), align=RIGHT, merge=True, value=f"{CHECK} = paid   {BOX} = not yet")
-box(ws, "Q3:R3", f=font(MUTED, 9), align=RIGHT, merge=True, value="See ‘How To Use’ tab")
+box(ws, "Q2:R2", f=font(LIGHT, 9), align=RIGHT, merge=True, value="Tick the box when paid" if GOOGLE else f"{CHECK} = paid   {BOX} = not yet")
+box(ws, "Q3:R3", f=font(MUTED, 9), align=RIGHT, merge=True, value="Budget menu ▸ Start new week" if GOOGLE else "See ‘How To Use’ tab")
 
 # Row anchors
 INC1, INC2, INC_T = 19, 24, 25
@@ -294,28 +299,28 @@ for i, name in enumerate(bills):
     cell_style(ws, f"K{r}", row_idx=i, is_input=True, fmt=DATE, align=CENTER)
     cell_style(ws, f"L{r}", row_idx=i, is_input=True, fmt=CUR, align=RIGHT)
     cell_style(ws, f"M{r}", row_idx=i, is_input=True, fmt=CUR, align=RIGHT)
-    cell_style(ws, f"N{r}", row_idx=i, is_input=True, align=CENTER, value=BOX)
+    cell_style(ws, f"N{r}", row_idx=i, is_input=True, align=CENTER, value=PAID_DEFAULT)
     ws[f"N{r}"].font = font(MUTED, 13)
     cell_style(ws, f"O{r}", row_idx=i, is_input=True, fmt=DATE, align=CENTER)
     cell_style(ws, f"P{r}", row_idx=i, fmt=CUR, align=RIGHT,
-               value=f'=IF(N{r}="{CHECK}",0,MAX(0,N(L{r})-N(M{r})))')
+               value=f'=IF(N{r}={PAID},0,MAX(0,N(L{r})-N(M{r})))')
 total_style(ws, f"J{BILL_T}", align=LEFT, value="Total bills")
 total_style(ws, f"K{BILL_T}")
 total_style(ws, f"L{BILL_T}", fmt=CUR, value=f"=SUM(L{BILL1}:L{BILL2})")
 total_style(ws, f"M{BILL_T}", fmt=CUR, value=f"=SUM(M{BILL1}:M{BILL2})", color=CORAL)
-total_style(ws, f"N{BILL_T}", align=CENTER, value=f'=COUNTIF(N{BILL1}:N{BILL2},"{CHECK}")&" paid"')
+total_style(ws, f"N{BILL_T}", align=CENTER, value=f'=COUNTIF(N{BILL1}:N{BILL2},{PAID})&" paid"')
 total_style(ws, f"O{BILL_T}")
 total_style(ws, f"P{BILL_T}", fmt=CUR, value=f"=SUM(P{BILL1}:P{BILL2})")
-BILLS_PAID = (f'SUMIFS(M{BILL1}:M{BILL2},N{BILL1}:N{BILL2},"{CHECK}")'
-              f'+SUMIFS(L{BILL1}:L{BILL2},N{BILL1}:N{BILL2},"{CHECK}",M{BILL1}:M{BILL2},"")')
-UNPAID_COUNT = (f'SUMPRODUCT((N{BILL1}:N{BILL2}<>"{CHECK}")*'
+BILLS_PAID = (f'SUMIFS(M{BILL1}:M{BILL2},N{BILL1}:N{BILL2},{PAID})'
+              f'+SUMIFS(L{BILL1}:L{BILL2},N{BILL1}:N{BILL2},{PAID},M{BILL1}:M{BILL2},"")')
+UNPAID_COUNT = (f'SUMPRODUCT((N{BILL1}:N{BILL2}<>{PAID})*'
                 f'((N(+L{BILL1}:L{BILL2})>0)+(N(+M{BILL1}:M{BILL2})>0)>0))')
 side_tiles(ws, "Q", "R", 18, "BILL STATUS", CORAL, [
     ("Total bills due", f"=L{BILL_T}", CUR_DASH),
     ("Total bills paid", f"={BILLS_PAID}", CUR_DASH),
     ("Remaining bills", f"=P{BILL_T}", CUR_DASH),
-    ("Unpaid bills", f'=SUMPRODUCT((N{BILL1}:N{BILL2}<>"{CHECK}")*(((L{BILL1}:L{BILL2}<>"")+(M{BILL1}:M{BILL2}<>""))>0))', "0"),
-    ("Overdue (past due date)", f'=SUMPRODUCT((N{BILL1}:N{BILL2}<>"{CHECK}")*(K{BILL1}:K{BILL2}<>"")*(K{BILL1}:K{BILL2}<TODAY()))', "0"),
+    ("Unpaid bills", f'=SUMPRODUCT((N{BILL1}:N{BILL2}<>{PAID})*(((L{BILL1}:L{BILL2}<>"")+(M{BILL1}:M{BILL2}<>""))>0))', "0"),
+    ("Overdue (past due date)", f'=SUMPRODUCT((N{BILL1}:N{BILL2}<>{PAID})*(K{BILL1}:K{BILL2}<>"")*(K{BILL1}:K{BILL2}<TODAY()))', "0"),
 ])
 box(ws, f"Q29:R{BILL_T}", bg=ROW_A)
 
@@ -399,14 +404,14 @@ for i, name in enumerate(debts):
     cell_style(ws, f"P{r}", row_idx=i, fmt=CUR, align=RIGHT, color=PURPLE, bold=True,
                value=f"=MAX(0,L{r}-N(O{r}))")
     cell_style(ws, f"Q{r}", row_idx=i, is_input=True, fmt=DATE, align=CENTER)
-    cell_style(ws, f"R{r}", row_idx=i, is_input=True, align=CENTER, value=BOX)
+    cell_style(ws, f"R{r}", row_idx=i, is_input=True, align=CENTER, value=PAID_DEFAULT)
     ws[f"R{r}"].font = font(MUTED, 13)
 total_style(ws, f"J{DEBT_T}", align=LEFT, value="Total debt")
 for c in "KLMNOP":
     total_style(ws, f"{c}{DEBT_T}", fmt=CUR, value=f"=SUM({c}{DEBT1}:{c}{DEBT2})",
                 color=PURPLE if c in "OP" else WHITE)
 total_style(ws, f"Q{DEBT_T}")
-total_style(ws, f"R{DEBT_T}", align=CENTER, value=f'=COUNTIF(R{DEBT1}:R{DEBT2},"{CHECK}")&" paid"')
+total_style(ws, f"R{DEBT_T}", align=CENTER, value=f'=COUNTIF(R{DEBT1}:R{DEBT2},{PAID})&" paid"')
 # debt mini-summary line
 box(ws, f"J{DEBT_T+1}:R{DEBT_T+1}", f=font(MUTED, 9, italic=True), align=LEFT, merge=True,
     value=(f'="Total debt "&TEXT(L{DEBT_T},"$#,##0.00")&"   ·   Payments made this week "&TEXT(O{DEBT_T},"$#,##0.00")'
@@ -460,6 +465,14 @@ steps = [
     ("4", f"Pay bills and mark them {CHECK}, log each purchase in the Expense Tracker below, and watch Left To Spend."),
     ("★", "Savings and debt balances carry forward automatically from your Weekly History — no retyping."),
 ]
+if GOOGLE:
+    steps = [
+        ("1", "Top menu ▸ Budget ▸ Start new week. It saves this week to Weekly History, clears last week’s entries and moves the dates forward 7 days."),
+        ("2", "Check the new dates, then enter your paycheck (Main paycheck → Actual received)."),
+        ("3", "Tick each bill’s Paid box as you pay it, and log every purchase in the Expense Tracker below."),
+        ("4", "Watch Left To Spend. Budget ▸ Save this week to History can be used any time — it updates the week, never duplicates it."),
+        ("★", "Savings and debt balances carry forward automatically from your Weekly History — no retyping."),
+    ]
 for i, (n, text) in enumerate(steps):
     r = 55 + i * 2
     box(ws, f"B{r}:B{r+1}", bg=ROW_A, f=font(YELLOW if n == "★" else MINT, 14, bold=True), align=CENTER, merge=True, value=n)
@@ -514,7 +527,7 @@ dv_num = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1=
 for rng in [f"C{INC1}:D{INC2}", f"L{BILL1}:M{BILL2}", f"C{CAT1}:C{CAT2}", f"K{SAV1}:M{SAV2}",
             f"K{DEBT1}:K{DEBT2}", f"M{DEBT1}:O{DEBT2}", f"G{TX1}:H{TX2}", "K11:K12"]:
     dv_num.add(rng)
-for dv in (dv_cat, dv_paid, dv_date, dv_num):
+for dv in (dv_cat, dv_date, dv_num) if GOOGLE else (dv_cat, dv_paid, dv_date, dv_num):
     ws.add_data_validation(dv)
 
 # ── Conditional formatting ───────────────────────────────────────────────────
@@ -535,16 +548,16 @@ cf.add("J15", FormulaRule(formula=['LEFT($J$15,5)="Enter"'], font=cfont(MUTED)))
 over(f"F{INC1}:F{INC_T}", f'AND(F{INC1}<>"",F{INC1}<0)')
 cf.add(f"F{INC1}:F{INC_T}", FormulaRule(formula=[f'AND(F{INC1}<>"",F{INC1}>0)'], font=cfont(MINT)))
 # bills: paid, overdue, unpaid
-paid_b = f'$N{BILL1}="{CHECK}"'
+paid_b = f'$N{BILL1}={PAID}'
 cf.add(f"N{BILL1}:N{BILL2}", FormulaRule(formula=[paid_b], font=Font(name=FONT, color=MINT, bold=True, size=13)))
 cf.add(f"J{BILL1}:P{BILL2}", FormulaRule(
-    formula=[f'AND($N{BILL1}<>"{CHECK}",$K{BILL1}<>"",$K{BILL1}<TODAY(),OR(N($L{BILL1})>0,N($M{BILL1})>0))'],
+    formula=[f'AND($N{BILL1}<>{PAID},$K{BILL1}<>"",$K{BILL1}<TODAY(),OR(N($L{BILL1})>0,N($M{BILL1})>0))'],
     font=cfont(CORAL), fill=cfill("4A2C46"), stopIfTrue=True))
 cf.add(f"J{BILL1}:M{BILL2}", FormulaRule(
-    formula=[f'AND($N{BILL1}<>"{CHECK}",OR(N($L{BILL1})>0,N($M{BILL1})>0))'], font=cfont(CORAL, False),
+    formula=[f'AND($N{BILL1}<>{PAID},OR(N($L{BILL1})>0,N($M{BILL1})>0))'], font=cfont(CORAL, False),
     fill=cfill(CORAL_TINT)))
 cf.add(f"O{BILL1}:P{BILL2}", FormulaRule(
-    formula=[f'AND($N{BILL1}<>"{CHECK}",OR(N($L{BILL1})>0,N($M{BILL1})>0))'], font=cfont(CORAL, False),
+    formula=[f'AND($N{BILL1}<>{PAID},OR(N($L{BILL1})>0,N($M{BILL1})>0))'], font=cfont(CORAL, False),
     fill=cfill(CORAL_TINT)))
 over("Q27:R28", "$Q$28>0")
 # categories
@@ -555,12 +568,12 @@ over(f"D{CAT1}:D{CAT2}", f"AND(N($C{CAT1})>=0,$D{CAT1}>N($C{CAT1}))")
 cf.add(f"J{SAV1}:R{SAV2}", FormulaRule(formula=[f"AND(N($K{SAV1})>0,$N{SAV1}>=$K{SAV1})"],
                                        font=cfont(MINT), fill=cfill(MINT_TINT)))
 # debt
-cf.add(f"R{DEBT1}:R{DEBT2}", FormulaRule(formula=[f'$R{DEBT1}="{CHECK}"'],
+cf.add(f"R{DEBT1}:R{DEBT2}", FormulaRule(formula=[f'$R{DEBT1}={PAID}'],
                                          font=Font(name=FONT, color=MINT, bold=True, size=13)))
 cf.add(f"J{DEBT1}:R{DEBT2}", FormulaRule(formula=[f"AND(N($K{DEBT1})>0,$P{DEBT1}=0)"],
                                          font=cfont(MINT), fill=cfill(MINT_TINT)))
 cf.add(f"J{DEBT1}:Q{DEBT2}", FormulaRule(
-    formula=[f'AND($R{DEBT1}<>"{CHECK}",$Q{DEBT1}<>"",$Q{DEBT1}<TODAY(),$P{DEBT1}>0)'],
+    formula=[f'AND($R{DEBT1}<>{PAID},$Q{DEBT1}<>"",$Q{DEBT1}<TODAY(),$P{DEBT1}>0)'],
     font=cfont(CORAL), fill=cfill("4A2C46")))
 over(f"O{DEBT1}:O{DEBT2}", f'AND($O{DEBT1}<>"",$O{DEBT1}<$M{DEBT1})')
 # summary
@@ -618,7 +631,8 @@ donut.legend.txPr = rich(LIGHT, 900)
 donut.title = None
 donut.width = to_cm(px_w(ws, "M", "R")) - 0.1
 donut.height = to_cm(px_h(ws, 6, 15)) - 0.1
-ws.add_chart(donut, "M6")
+if not GOOGLE:
+    ws.add_chart(donut, "M6")
 
 bar = BarChart()
 bar.type = "bar"
@@ -645,7 +659,8 @@ bar.legend.txPr = rich(LIGHT, 800)
 bar.title = None
 bar.width = to_cm(px_w(ws, "J", "R")) - 0.1
 bar.height = to_cm(px_h(ws, 54, 64)) - 0.1
-ws.add_chart(bar, "J54")
+if not GOOGLE:
+    ws.add_chart(bar, "J54")
 
 # ── Weekly History sheet ─────────────────────────────────────────────────────
 hs = wb.create_sheet("Weekly History")
@@ -661,6 +676,9 @@ hs.row_dimensions[2].height = 32
 hs["B3"] = ("Each payday, BEFORE clearing last week: select the highlighted THIS WEEK row (B6:AB6), Copy, click the first "
             "empty Date cell in the log below, then Paste Special ▸ Values (Ctrl+Shift+V in Google Sheets). "
             "Savings and debt balances on the budget read from this log.")
+if GOOGLE:
+    hs["B3"] = ("Budget ▸ Save this week to History (or Budget ▸ Start new week) copies the highlighted THIS WEEK row "
+                "into the log below; saving the same week again updates its row. Savings and debt balances read from this log.")
 hs["B3"].font = font(MUTED, 9, italic=True)
 
 hist_cols = [
@@ -780,7 +798,8 @@ mc.legend.txPr = rich(LIGHT, 800)
 mc.title = None
 mc.width = to_cm(px_w(ms, "B", "L")) - 0.1
 mc.height = to_cm(px_h(ms, 24, 40)) - 0.1
-ms.add_chart(mc, "B24")
+if not GOOGLE:
+    ms.add_chart(mc, "B24")
 
 # ── How To Use sheet ─────────────────────────────────────────────────────────
 gs = wb.create_sheet("How To Use")
@@ -834,6 +853,38 @@ guide = [
         "Tip: to start fresh for a new year, keep the file as an archive and use Save As for a new copy.",
     ]),
 ]
+if GOOGLE:
+    guide[1] = ("EVERY PAYDAY", MINT, [
+        "Top menu ▸ Budget ▸ Start new week. In one click it saves this week to ‘Weekly History’, clears last week’s "
+        "entries (dates, actual income, bill and debt payments, Paid boxes, purchase log) and moves the dates forward "
+        "7 days. Your names, budgets, goals and every formula stay.",
+        "Then check the new dates and type your Actual received paycheck.",
+        "Doing it in steps instead: Budget ▸ Save this week to History, then Budget ▸ Clear purchases only and "
+        "Budget ▸ Uncheck all Paid boxes, then type the new dates.",
+    ])
+    guide[2] = ("DURING THE WEEK", CORAL, [
+        "Bills: type the Actual amount and Payment date, and tick the Paid checkbox. Unpaid bills glow pink; bills "
+        "past their due date turn darker.",
+        "Purchases: log each one in the Expense Tracker (date, description, category from the dropdown, actual amount). "
+        "Category totals, the bar chart and Left To Spend update instantly.",
+        "Debt: type each Actual payment and tick Paid. Remaining balance updates right away.",
+    ])
+    guide[4] = ("GOOD TO KNOW", PURPLE, [
+        "Only type in the lighter cells — the darker cells hold formulas. Overwrote one by accident? Edit ▸ Undo, or "
+        "File ▸ Version history to roll back.",
+        "Colors: green = income · pink = expenses & bills · yellow = savings · purple = debt · lavender = overview.",
+        "Monthly Overview groups the saved weeks by paycheck date; change the year cell to look back.",
+        "Budget ▸ Redraw checkboxes & charts repeats the setup if a checkbox or chart ever goes missing.",
+    ])
+    guide.insert(0, ("INSTALL IN GOOGLE SHEETS (once, about 2 minutes)", HDR, [
+        "1. Upload Weekly-Paycheck-Budget-Google.xlsx to Google Drive, open it, then File ▸ Save as Google Sheets. "
+        "Work in that new Google Sheets copy from now on.",
+        "2. Extensions ▸ Apps Script. Delete the starter code, paste in everything from budget-menu.gs, and click Save.",
+        "3. In the Apps Script toolbar pick the function ‘setup’ and click Run. Approve the permission prompt "
+        "(the script only works inside this spreadsheet).",
+        "4. Go back to the spreadsheet and reload the page. The Paid columns are now real checkboxes, the charts are "
+        "drawn, and a ‘Budget’ menu sits in the top bar.",
+    ]))
 r = 4
 for title, accent, lines in guide:
     section(gs, r, "B", "C", title, accent, WHITE if accent == HDR else BG)
@@ -852,7 +903,7 @@ for sheet, rng in input_ranges:
     for row in cells:
         for cell in row:
             cell.protection = Protection(locked=False)
-for sheet in (ws, ms):
+for sheet in (() if GOOGLE else (ws, ms)):
     sheet.protection.sheet = True
     sheet.protection.formatColumns = False
     sheet.protection.formatRows = False
@@ -860,7 +911,8 @@ for sheet in (ws, ms):
 
 clear_areas = ["$B$7", "$C$7:$D$7", "$E$7:$F$7", f"$D${INC1}:$E${INC2}", f"$M${BILL1}:$O${BILL2}",
                f"$O${DEBT1}:$O${DEBT2}", f"$R${DEBT1}:$R${DEBT2}", f"$B${TX1}:$H${TX2}", f"$K${TX1}:$R${TX2}"]
-wb.defined_names["ClearWeek"] = DefinedName("ClearWeek", attr_text=",".join(WBQ + a for a in clear_areas))
+if not GOOGLE:
+    wb.defined_names["ClearWeek"] = DefinedName("ClearWeek", attr_text=",".join(WBQ + a for a in clear_areas))
 
 for sheet, area, land in [(ws, f"A1:S{TX_T+1}", True), (hs, f"A1:AC{H2}", True), (ms, "A1:M41", True),
                           (gs, "A1:D40", False)]:
@@ -870,6 +922,40 @@ for sheet, area, land in [(ws, f"A1:S{TX_T+1}", True), (hs, f"A1:AC{H2}", True),
     sheet.page_setup.fitToHeight = 0
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     sheet.sheet_properties.tabColor = {ws: MINT, hs: PURPLE, ms: YELLOW, gs: CORAL}[sheet]
+
+if GOOGLE:
+    import json, pathlib
+    PLACEHOLDER = "Chart appears after setup (see How To Use)"
+    for sheet, cell in [(ws, "N10"), (ws, "L58"), (ms, "F31")]:
+        sheet[cell] = PLACEHOLDER
+        sheet[cell].font = font(MUTED, 9, italic=True)
+    hx = lambda c: "#" + c
+    cfg = {
+        "budget": WB_NAME, "history": "Weekly History", "monthly": "Monthly Overview",
+        "paidRanges": [f"N{BILL1}:N{BILL2}", f"R{DEBT1}:R{DEBT2}"],
+        "clearRanges": ["B7", "C7:D7", "E7:F7", f"D{INC1}:E{INC2}", f"M{BILL1}:M{BILL2}", f"O{BILL1}:O{BILL2}",
+                        f"O{DEBT1}:O{DEBT2}"],
+        "purchaseRanges": [f"B{TX1}:H{TX2}", f"K{TX1}:R{TX2}"],
+        "dates": {"start": "B7", "end": "C7", "pay": "E7"},
+        "liveRow": "B6:AB6", "logRange": f"B{H1}:AB{H2}",
+        "placeholders": [[WB_NAME, "N10"], [WB_NAME, "L58"], ["Monthly Overview", "F31"]],
+        "colors": {"bg": hx(ROW_A), "text": hx(LIGHT), "muted": hx(MUTED), "grid": hx(HDR),
+                   "alloc": [hx(c) for c in alloc_colors], "budget": "#8E92C9", "coral": hx(CORAL),
+                   "mint": hx(MINT), "yellow": hx(YELLOW)},
+        "charts": {
+            "donut": {"range": "J6:K13", "row": 6, "col": 13,
+                      "w": int(px_w(ws, "M", "R")) - 4, "h": int(px_h(ws, 6, 15)) - 4},
+            "bar": {"range": f"B28:D{CAT2}", "row": 54, "col": 10,
+                    "w": int(px_w(ws, "J", "R")) - 4, "h": int(px_h(ws, 54, 64)) - 4},
+            "monthly": {"ranges": ["B7:B19", "D7:D19", "K7:K19", "G7:G19"], "row": 24, "col": 2,
+                        "w": int(px_w(ms, "B", "L")) - 4, "h": int(px_h(ms, 24, 40)) - 4},
+        },
+    }
+    here = pathlib.Path(__file__).parent
+    tpl = (here / "apps_script_template.gs").read_text()
+    gs_out = pathlib.Path(OUT).with_name("budget-menu.gs")
+    gs_out.write_text(tpl.replace("/*CONFIG*/{}", json.dumps(cfg, indent=2, ensure_ascii=False)))
+    print("saved", gs_out)
 
 ws.sheet_view.selection[0].activeCell = "B7"
 ws.sheet_view.selection[0].sqref = "B7"
